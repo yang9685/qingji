@@ -26,11 +26,25 @@ h3 button{font-weight:500;color:inherit;max-width:75%;white-space:nowrap;overflo
 .check{width:33px;height:38px;color:#98a7b6}.done .check{color:var(--mint)}
 .task{justify-content:flex-start;text-align:left;display:block;color:inherit;padding:7px 2px;overflow-wrap:anywhere;line-height:1.6}
 .done .title{text-decoration:line-through;color:#8f9aaa}.detail{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.due{font-size:12px;color:#c8d1dc;padding:5px}.late{color:#ffac98}.today{color:var(--mint)}
+.due,.progress{font-size:12px;white-space:nowrap;padding:5px;flex:none}
+.due{color:#c8d1dc}.soon{color:#ffd59a}.urgent{color:#ff8989;background:#ff565610;font-weight:600}
+.progress{color:var(--mint);gap:2px}.progress svg{width:13px}
+.progress[aria-expanded=true] svg{transform:rotate(90deg)}
+.children{margin:0 0 6px 16px;border-left:1px solid var(--line);padding-left:10px}
+.child{font-size:13px;justify-content:flex-start;text-align:left;width:100%;overflow-wrap:anywhere;color:#dae3eb}
+.child svg{width:15px}.child.finished span,.subEdit:has(:checked) .subName{text-decoration:line-through;color:#94a2af}
+.subEdit{margin-bottom:6px}.subEdit input[type=checkbox]{width:17px;height:17px;flex:none;accent-color:var(--mint)}
+.subName{padding:8px}.subEdit button{padding:4px}
+#searchBar{display:flex;align-items:center;gap:6px}
+#searchBar input{flex:1}#searchBar button{padding:6px}
+main.filtered :is(h3,[data-group],.row,.row button){cursor:pointer;touch-action:auto}
+@media(max-width:405px){.pc header{gap:2px}.pc header button{padding:5px}}
+@media(max-width:365px){.pc #day{display:none}}
+@media(max-width:345px){.row{gap:1px}.progress,.due{padding:3px}.grip{padding-inline:1px}}
 .grip{cursor:grab;touch-action:none;color:#8997a8;padding:8px 4px}
 @media (hover:hover) and (pointer:fine){
  .grip{display:none}
- main:not(.archived) .row,main:not(.archived) .row button{cursor:grab}
+ main:not(.archived,.filtered) .row,main:not(.archived,.filtered) .row button:not(.progress){cursor:grab}
  main.dragging,main.dragging *{cursor:grabbing!important}
 }
 .empty{padding:9px 12px;margin:0 2px;border:1px dashed var(--line);border-radius:9px;color:#99a7b7;font-size:12px;width:calc(100% - 4px);justify-content:start}
@@ -60,9 +74,11 @@ html:not(.pc) header{cursor:auto}html:not(.pc) input,html:not(.pc) textarea{font
 .line .dateLabel{flex:1.4}
 </style>
 <header><span class="accent" data-icon="logo"></span><h1>轻记</h1><small id="day"></small><span class="grow"></span>
+<button id="search" title="搜索" aria-label="搜索" aria-expanded="false" data-icon="search"></button>
 <button id="pin" class="desktop" title="置顶" data-icon="pin"></button><button id="settings" class="desktop" title="透明度与手机同步" data-icon="settings"></button>
 <button id="min" class="desktop" title="最小化" data-icon="min"></button><button id="close" class="desktop" title="退出" data-icon="x"></button></header>
 <form class="quick"><button id="plus" title="添加" data-icon="plus"></button><input id="quick" placeholder="写下待办，回车添加" maxlength="200" autocomplete="off" disabled><button type="button" id="calendar" title="填写日期与详情" data-icon="date"></button></form>
+<div id="searchBar" hidden><input type="search" id="query" autocomplete="off" aria-label="搜索任务"><button id="exitSearch">取消</button></div>
 <main></main>
 <footer><button id="archive"></button><span class="grow"></span><button id="addGroup">＋ 分类</button></footer>
 <button class="desktop" id="resize" data-icon="resize"></button>
@@ -71,6 +87,8 @@ html:not(.pc) header{cursor:auto}html:not(.pc) input,html:not(.pc) textarea{font
 const $=s=>document.querySelector(s), main=$('main'),dlg=$('dialog'),q=$('#quick'),host=window.chrome?.webview
 const paths={logo:'M19 12v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h8 M8 11l4 4 10-11',pin:'M8 3h8l-1 7 4 4v1H5v-1l4-4z M12 15v7',settings:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',min:'M5 12h14',x:'M6 6l12 12M6 18L18 6',plus:'M12 4v16M4 12h16',date:'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5',resize:'M9 21L21 9M16 21l5-5',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',check:'M7 12l3 3 7-7',grip:'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1'}
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+(['check','box'].includes(k)?'<rect x="2.5" y="2.5" width="19" height="19" rx="5"/>':'')+'<path d="'+(paths[k]||'')+'" '+(k=='grip'?'stroke-width="3"':'')+'/></svg>'
+paths.search='M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5'
+paths.arrow='M9 6l6 6-6 6'
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 let v=-1,d,busy=false,arch=false,drag=null,timer,alpha=91,pair=null,offline=false
@@ -127,22 +145,64 @@ function chineseDate(value,short=false){
  return (short?'':year+'年')+month+'月'+day+'日'
 }
 function inbox(data){return data.inbox??data.groups[0]}
+const expanded=new Set(),searchExpansion=new Map(),query=$('#query')
+let lastDay
+function deadline(value,today,completed){
+ const days=(Date.parse(value)-Date.parse(today))/86400000
+ const normal={rank:Infinity,style:'',text:chineseDate(value,true)}
+ if(completed||!Number.isFinite(days)||days>7)return normal
+ const text=days<0?'已逾期 '+(-days)+' 天':days===0?'今天到期':'剩 '+days+' 天'
+ return {text,style:days<=3?'urgent':'soon',rank:days<=3?days:Infinity}
+}
+function taskRow(t,due,term){
+ const subs=t.subtasks||[]
+ const open=term?(searchExpansion.get(t.id)??subs.some(s=>s.name.toLowerCase().includes(term))):expanded.has(t.id)
+ const progress=subs.length?'<button class="progress" title="展开或收起子任务" aria-expanded="'+open+'">'+icon('arrow')+subs.filter(s=>s.done).length+'/'+subs.length+'</button>':''
+ const children=open&&subs.length?'<div class="children">'+subs.map((s,i)=>
+  '<button class="child '+(s.done?'finished':'')+'" data-sub="'+i+'" aria-pressed="'+s.done+'" '+(arch?'disabled':'')+'>'+icon(s.done?'check':'box')+'<span>'+esc(s.name)+'</span></button>'
+ ).join('')+'</div>':''
+ return '<div class="entry" data-id="'+esc(t.id)+'"><div class="row '+(t.done?'done':'')+'" data-id="'+esc(t.id)+'">'+
+ '<button class="check" title="'+(arch?'恢复待办':t.done?'取消完成':'完成，3 秒后归档')+'">'+icon(t.done?'check':'box')+'</button><button class="task grow"><span class="title">'+esc(t.name)+'</span><small class="detail">'+esc(t.note)+'</small></button>'+
+ progress+(t.date?'<button title="'+chineseDate(t.date)+'" class="due '+due.style+'">'+due.text+'</button>':'')+
+ (arch?'<button class="restore">恢复</button>':'<button class="grip" title="拖动排序或分类">'+icon('grip')+'</button>')+'</div>'+children+'</div>'
+}
 function render(){
+ const term=query.value.trim().toLowerCase(),searching=!$('#searchBar').hidden
+ main.classList.toggle('filtered',searching)
  main.classList.toggle('archived',arch)
  $('#day').textContent=new Date().toLocaleDateString('zh-CN',{month:'numeric',day:'numeric',weekday:'short'})
  $('#archive').innerHTML=icon('archive')+(arch?'返回待办':'归档 '+d.tasks.filter(t=>t.arch).length)
- $('.quick').hidden=$('#addGroup').hidden=arch
- let today=dateText()
+ $('.quick').hidden=$('#addGroup').hidden=arch||searching
+ const today=dateText()
+ lastDay=today
  main.innerHTML=d.groups.map((g,i)=>{
- let ts=d.tasks.filter(t=>t.group===g&&!!t.arch===arch)
- if(arch&&!ts.length)return ''
+ const ts=d.tasks.filter(t=>t.group===g&&!!t.arch===arch&&(!term||
+  [g,t.name,t.note,...(t.subtasks||[]).map(s=>s.name)].some(s=>s?.toLowerCase().includes(term))))
+  .map(t=>({t,due:deadline(t.date,today,arch)}))
+ if((arch||term)&&!ts.length)return ''
+ if(!arch)ts.sort((a,b)=>a.due.rank===b.due.rank?0:a.due.rank-b.due.rank)
  return '<section data-g="'+i+'"><h3><i style="background:'+['#99e7cb','#9bbcff','#edbd91','#cabaef'][d.colors?.[i]??i%4]+'"></i><button data-group="'+i+'" title="'+(arch?'编辑分类':'单击编辑，拖动排序')+'">'+esc(g)+'</button><small>'+ts.length+'</small><span class="grow"></span>'+(arch?'':'<button data-add="'+i+'" title="添加待办">'+icon('plus')+'</button>')+'</h3>'+
- (ts.map(t=>'<div class="row '+(t.done?'done':'')+'" data-id="'+esc(t.id)+'">'+
- '<button class="check" title="'+(arch?'恢复待办':t.done?'取消完成':'完成，3 秒后归档')+'">'+icon(t.done?'check':'box')+'</button><button class="task grow"><span class="title">'+esc(t.name)+'</span><small class="detail">'+esc(t.note)+'</small></button>'+
- (t.date?'<button title="'+chineseDate(t.date)+'" class="due '+(!t.done&&t.date<today?'late':t.date===today?'today':'')+'">'+(today===t.date?'今天':chineseDate(t.date,true))+'</button>':'')+
- (arch?'<button class="restore">恢复</button>':'<button class="grip" title="拖动排序或分类">'+icon('grip')+'</button>')+'</div>').join('')||'<button class="empty" data-add="'+i+'">添加或拖到这里</button>')+'</section>'
- }).join('')||'<p>还没有归档的任务</p>'
+ (ts.map(({t,due})=>taskRow(t,due,term)).join('')||'<button class="empty" data-add="'+i+'">添加或拖到这里</button>')+'</section>'
+ }).join('')||(term?'<p>没有找到匹配的任务</p>':'<p>还没有归档的任务</p>')
 }
+function refreshDay(){if(d&&!drag&&lastDay!==dateText())render()}
+setInterval(refreshDay,15000)
+document.addEventListener('visibilitychange',refreshDay)
+function search(open){
+ searchExpansion.clear()
+ $('#searchBar').hidden=!open
+ $('#search').classList.toggle('active',open)
+ $('#search').setAttribute('aria-expanded',String(open))
+ query.value=''
+ query.placeholder=arch?'搜索归档':'搜索待办'
+ if(d)render()
+ main.scrollTop=0
+ if(open)query.focus()
+}
+$('#search').onclick=()=>search($('#searchBar').hidden)
+$('#exitSearch').onclick=()=>search(false)
+query.oninput=()=>{searchExpansion.clear();if(d)render();main.scrollTop=0}
+query.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();search(false)}}
 function onBackdrop(e){
  if(e.target!==dlg)return false
  const r=dlg.getBoundingClientRect()
@@ -164,14 +224,34 @@ function modal(title,body,save,del){
  dlg.showModal()
 }
 const uid=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join('')
+function addSubtask(sub){
+ const line=document.createElement('div')
+ line.className='line subEdit'
+ line.innerHTML='<input type="checkbox" aria-label="完成子任务"><input class="subName grow" maxlength="200" placeholder="输入子任务，回车继续" aria-label="子任务名称"><button type="button" title="移除子任务">'+icon('x')+'</button>'
+ const input=line.querySelector('.subName')
+ input.value=sub?.name||''
+ line.querySelector('input').checked=!!sub?.done
+ input.onkeydown=e=>{
+  if(e.key==='Enter'&&!e.isComposing){e.preventDefault();if(input.value.trim())addSubtask()}
+ }
+ line.querySelector('button').onclick=()=>line.remove()
+ $('#subs').append(line)
+ if(!sub)input.focus()
+}
 function edit(t,group=d.groups[0],fromQuick=false){
  modal(t?'任务详情':'新待办','<label>待办<input required autofocus maxlength="200" id="name" value="'+esc(t?.name??(fromQuick?q.value:''))+'"></label><div class="line"><label class="grow dateLabel">截止日期<span class="dateField"><span id="dateLabel" aria-hidden="true"></span><input aria-label="截止日期" type="date" id="date" value="'+esc(t?.date||'')+'"></span></label><label class="grow">分类<select id="group">'+d.groups.map(g=>'<option '+(g===(t?.group||group)?'selected':'')+'>'+esc(g)+'</option>').join('')+'</select></label></div><label>详情<textarea id="note" maxlength="8000" placeholder="补充说明…">'+esc(t?.note||'')+'</textarea></label>',async()=>{
  const item={id:uid(),done:false,arch:false,...t,name:$('#name').value.trim(),date:$('#date').value,note:$('#note').value,group:$('#group').value}
+ item.subtasks=[...dlg.querySelectorAll('.subEdit')].map(line=>({
+  name:line.querySelector('.subName').value.trim(),done:line.querySelector('input').checked
+ })).filter(s=>s.name)
  if(!item.name)return false
  let ok=await sync(n=>{if(t)n.tasks[n.tasks.findIndex(x=>x.id===t.id)]=item;else n.tasks.unshift(item)})
  if(ok&&fromQuick)q.value=''
  return ok
  },t?()=>confirm('删除这条任务？')&&sync(n=>n.tasks=n.tasks.filter(x=>x.id!==t.id)):null)
+ $('#note').closest('label').insertAdjacentHTML('afterend','<div id="subs"></div><button type="button" class="accent" id="addSub">＋ 添加子任务</button>')
+ $('#addSub').onclick=()=>addSubtask()
+ for(const sub of t?.subtasks||[])addSubtask(sub)
  const date=$('#date'),caption=$('#dateLabel')
  caption.insertAdjacentHTML('beforebegin',icon('date'))
  date.oninput=date.onchange=()=>{
@@ -191,7 +271,7 @@ function groupEdit(i){
 $('.quick').onsubmit=async e=>{e.preventDefault();let name=q.value.trim();if(!d||!name)return q.focus()
  if(await sync(n=>n.tasks.unshift({id:uid(),name,date:'',note:'',group:inbox(n),done:false,arch:false}))){if(q.value.trim()===name)q.value='';main.children[d.groups.indexOf(inbox(d))]?.scrollIntoView({block:'start'});q.focus()}}
 $('#calendar').onclick=()=>d&&edit(null,inbox(d),true)
-$('#archive').onclick=()=>{if(d){arch=!arch;render();main.scrollTop=0}}
+$('#archive').onclick=()=>{if(d){arch=!arch;search(false)}}
 $('#addGroup').onclick=()=>d&&groupEdit()
 let suppressClick=false
 main.onclick=e=>{
@@ -199,7 +279,16 @@ main.onclick=e=>{
  let b=e.target.closest('button');if(!b||busy)return
  if(b.dataset.group!=null)return groupEdit(+b.dataset.group)
  if(b.dataset.add!=null)return edit(null,d.groups[b.dataset.add])
- let id=b.closest('.row')?.dataset.id,t=d.tasks.find(x=>x.id===id)
+ let id=b.closest('.entry')?.dataset.id,t=d.tasks.find(x=>x.id===id)
+ if(b.matches('.progress')){
+  if(query.value.trim())searchExpansion.set(id,b.getAttribute('aria-expanded')!=='true')
+  else if(expanded.has(id))expanded.delete(id);else expanded.add(id)
+  render();return
+ }
+ if(b.dataset.sub!=null&&!arch)return sync(n=>{
+  const sub=n.tasks.find(x=>x.id===id).subtasks[+b.dataset.sub]
+  sub.done=!sub.done
+ })
  if(b.matches('.check,.restore'))sync(n=>{
   const x=n.tasks.find(x=>x.id===id)
   x.done=!x.done
@@ -210,8 +299,9 @@ main.onclick=e=>{
  else if(b.matches('.task,.due'))edit(t)
 }
 main.onpointerdown=e=>{
- if(drag||busy||arch||e.button!==0)return
+ if(drag||busy||e.button!==0)return
  suppressClick=false
+ if(arch||!$('#searchBar').hidden||e.target.closest('.progress'))return
  const heading=e.target.closest('h3')
  if(heading&&!e.target.closest('[data-add]')){
   const label=heading.querySelector('[data-group]')
@@ -224,6 +314,7 @@ main.onpointerdown=e=>{
  if(!row||(e.pointerType==='touch'&&!e.target.closest('.grip')))return
  const b=e.target.closest('button')||row
  drag={id:row.dataset.id,p:e.pointerId,startX:e.clientX,startY:e.clientY,active:false}
+ drag.ranks=new Map(d.tasks.map(t=>[t.id,deadline(t.date,lastDay,false).rank]))
  b.setPointerCapture(e.pointerId);$('#ghost').textContent=row.querySelector('.title').textContent
 }
 function target(e){
@@ -244,7 +335,13 @@ function target(e){
  let s=document.elementFromPoint(e.clientX,e.clientY)?.closest('section')
  if(!s)return
  s.classList.add('over')
- let before=[...s.querySelectorAll('.row')].find(r=>r.dataset.id!==drag.id&&e.clientY<r.getBoundingClientRect().top+r.offsetHeight/2)
+ const ranks=drag.ranks
+ const moving=ranks.get(drag.id)
+ const before=[...s.querySelectorAll('.entry')].find(r=>{
+  if(r.dataset.id===drag.id)return false
+  const other=ranks.get(r.dataset.id)
+  return other===moving?e.clientY<r.getBoundingClientRect().top+r.offsetHeight/2:other>moving
+ })
  before?.classList.add('before')
  return {group:d.groups[s.dataset.g],before:before?.dataset.id}
 }
@@ -338,8 +435,26 @@ async function test(){
  if($('#dateLabel').textContent!=='选择日期')throw Error('empty date')
  $('#date').value='2027-03-05';$('#date').dispatchEvent(new Event('input'))
  if($('#dateLabel').textContent!=='2027年3月5日')throw Error('date display')
+ $('#addSub').click();$('.subName').value='核对PDF'
+ $('#addSub').click();$('#subs .subEdit:last-child .subName').value='发给同事'
+ $('#addSub').click();$('#subs .subEdit:last-child button').click()
  $('#note').value='详情';$('#group').selectedIndex=1;$('dialog form').requestSubmit();await wait()
  if($('.due').title!=='2027年3月5日'||d.tasks[0].group!=='工作'||d.tasks[0].note!=='详情')throw Error('edit')
+ if($('.progress').textContent!=='0/2')throw Error('subtasks')
+ $('.progress').click();$('.child').click();await wait()
+ if($('.progress').textContent!=='1/2'||d.tasks[0].done)throw Error('subtask progress')
+ $('.progress').click()
+ function findTask(text){
+  if($('#searchBar').hidden)$('#search').click()
+  query.value=text;query.oninput()
+ }
+ findTask('没有此项')
+ if($('.row'))throw Error('search filter')
+ findTask('pdf')
+ if(!$('.child.finished'))throw Error('subtask search')
+ findTask('详情')
+ if(!$('.row'))throw Error('note search')
+ $('#exitSearch').click()
  $('.check').click();await wait()
  if(!$('.row.done')||getComputedStyle($('.title')).textDecorationLine!=='line-through')throw Error('strike')
  await new Promise(r=>setTimeout(r,500))
@@ -353,7 +468,9 @@ async function test(){
  await wait()
  const saved=await (await fetch('/data',{headers})).json()
  if(!saved.data.tasks[0].arch||!saved.data.tasks[0].done||$('.row'))throw Error('auto archive')
- $('#archive').click();$('.restore').click();await wait()
+ $('#archive').click();findTask('PDF')
+ if(!$('.child.finished')||$('.urgent'))throw Error('archive search')
+ $('#exitSearch').click();$('.restore').click();await wait()
  if(d.tasks[0].arch||d.tasks[0].done)throw Error('restore')
  let conflict=await fetch('/data?v=0',{headers,method:'POST',body:JSON.stringify(d)})
  if(conflict.status!==409)throw Error('conflict')
@@ -388,6 +505,16 @@ async function test(){
  if(d.groups[2]!=='收集箱'||inbox(d)!=='收集箱'||!main.children[2].querySelector('.task'))throw Error('group down')
  await moveGroup(2,0,false)
  if(d.groups.join()!=='收集箱,工作,生活'||dlg.open)throw Error('group up')
+ const original=d
+ const offset=days=>new Date(Date.parse(dateText())+days*86400000).toISOString().slice(0,10)
+ d={groups:['A','B'],tasks:[8,3,7,0,-2,4,1,-5].map((days,i)=>({
+  id:String(i),group:i===7?'B':'A',date:offset(days),name:String(days),note:''
+ }))}
+ render()
+ const order=[...main.querySelectorAll('section:first-child .title')].map(el=>el.textContent)
+ if(order.join()!=='-2,0,1,3,8,7,4'||main.querySelectorAll('.urgent').length!==5)throw Error('priority '+order)
+ if($('.due').textContent!=='已逾期 2 天'||$('.soon').textContent!=='剩 7 天'||deadline('2028-03-01','2028-02-28').text!=='剩 2 天')throw Error('dates')
+ d=original;render()
  $('#settings').click();$('#link').click()
  for(let i=0;i<60&&!pair;i++)await new Promise(r=>setTimeout(r,50))
  if(!pair?.qr)throw Error('QR')
