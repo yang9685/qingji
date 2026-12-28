@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup>
+<TargetFramework>net9.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms>
+<OutputType>WinExe</OutputType><ImplicitUsings>enable</ImplicitUsings><AssemblyName>轻记</AssemblyName>
+</PropertyGroup>
+<ItemGroup>
+<FrameworkReference Include="Microsoft.AspNetCore.App" />
+<PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40"/>
+<PackageDownload Include="QRCoder" Version="[1.6.0]" />
+<Reference Include="QRCoder"><HintPath>$(NuGetPackageRoot)qrcoder/1.6.0/lib/net6.0/QRCoder.dll</HintPath></Reference>
+<EmbeddedResource Include="index.html" LogicalName="ui"/>
+</ItemGroup>
+</Project>
