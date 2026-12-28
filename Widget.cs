@@ -20,6 +20,30 @@ class Widget : Form {
     WebApplication local,lan;
     string data="""{"groups":["收集箱","工作","生活"],"tasks":[]}""";
     int rev;
+    static bool StartupLink(string action){
+        // 自测只在隔离目录里创建快捷方式。
+        string folder=test?dir:Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+        if(string.IsNullOrEmpty(folder))throw new DirectoryNotFoundException();
+        string path=Path.Combine(folder,"轻记-QingJi.lnk");
+        if(!File.Exists(path)&&action!="startup:on")return false;
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true));
+        dynamic link=shell.CreateShortcut(path);
+        const string owner="QingJi Desktop Startup";
+        if(File.Exists(path)&&link.Description!=owner)throw new IOException("快捷方式重名");
+        if(action=="startup:off"){
+            File.Delete(path);
+            return false;
+        }
+        if(action=="startup:on"){
+            link.TargetPath=Application.ExecutablePath;
+            link.WorkingDirectory=AppContext.BaseDirectory;
+            link.Description=owner;
+            link.Arguments="";
+            link.Save();
+        }
+        return File.Exists(path)&&string.Equals((string)shell.CreateShortcut(path).TargetPath,
+            Application.ExecutablePath,StringComparison.OrdinalIgnoreCase);
+    }
     [STAThread] static void Main(){
         using var singleton=new Mutex(true,test?"QingJiTest":"QingJiDesktop1",out var first);
         if(!first){MessageBox.Show("轻记已在运行，请从任务栏打开。");return;}
@@ -103,6 +127,16 @@ class Widget : Form {
                 core.NewWindowRequested+=(_,e)=>e.Handled=true;
                 core.WebMessageReceived+=async (_,e)=>{
                     var m=e.TryGetWebMessageAsString();
+                    if(m is "startup:get" or "startup:on" or "startup:off"){
+                        try{
+                            bool startup=StartupLink(m);
+                            if(m=="startup:on"&&!startup)throw new IOException();
+                            core.PostWebMessageAsJson(JsonSerializer.Serialize(new{startup}));
+                        }catch{
+                            core.PostWebMessageAsJson("""{"startupError":"无法访问启动快捷方式，请检查启动文件夹权限。"}""");
+                        }
+                        return;
+                    }
                     if(test && m.StartsWith("test:")){File.WriteAllText(Path.Combine(dir,"result"),m);Close();return;}
                     if(m=="close"){Close();return;}
                     if(m=="min"){WindowState=FormWindowState.Minimized;return;}

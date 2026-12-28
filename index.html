@@ -27,7 +27,9 @@ h3 button{font-weight:500;color:inherit;max-width:75%;white-space:nowrap;overflo
 .task{justify-content:flex-start;text-align:left;display:block;color:inherit;padding:7px 2px;overflow-wrap:anywhere;line-height:1.6}
 .done .title{text-decoration:line-through;color:#8f9aaa}.detail{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .due,.progress{font-size:12px;white-space:nowrap;padding:5px;flex:none}
-.due{color:#c8d1dc}.soon{color:#ffd59a}.urgent{color:#ff8989;background:#ff565610;font-weight:600}
+.due{color:#c8d1dc;flex-direction:column;gap:1px;line-height:1.4}
+.due time{color:#c8d1dc;font-weight:400}
+.soon{color:#ffd59a}.urgent{color:#ff8989;background:#ff565610;font-weight:600}
 .progress{color:var(--mint);gap:2px}.progress svg{width:13px}
 .progress[aria-expanded=true] svg{transform:rotate(90deg)}
 .children{margin:0 0 6px 16px;border-left:1px solid var(--line);padding-left:10px}
@@ -56,6 +58,12 @@ dialog{background:#242d38;color:inherit;border:1px solid #ffffff1c;padding:18px;
 dialog::backdrop{background:#070d1666}h2{font-size:16px;margin:0 0 14px}
 label{display:block;color:#b7c3d1;font-size:12px;margin:12px 0}
 label>*{display:block;width:100%;font-size:14px;color:white;margin-top:5px}
+.startup{display:flex;align-items:center;justify-content:space-between;font-size:14px;color:inherit;padding:10px 0;border-block:1px solid var(--line)}
+.startup input{appearance:none;width:38px;height:22px;margin:0;padding:2px;border-radius:16px;background:#586575;cursor:pointer}
+.startup input:checked{background:var(--mint)}
+.startup input:before{content:'';display:block;width:16px;height:16px;border-radius:50%;background:white;transition:transform .15s}
+.startup input:checked:before{transform:translateX(16px);background:#163a31}
+.startup input:focus-visible{outline:2px solid white}
 option{background:#232c36}textarea{resize:vertical;min-height:80px}
 .primary{background:var(--mint);color:#163a31;padding:9px 17px}.primary:hover{background:#b6f2dd;color:#173933}
 .danger{color:#ffa994}p{line-height:1.7;color:#c1ceda;font-size:13px}
@@ -75,7 +83,7 @@ html:not(.pc) header{cursor:auto}html:not(.pc) input,html:not(.pc) textarea{font
 </style>
 <header><span class="accent" data-icon="logo"></span><h1>轻记</h1><small id="day"></small><span class="grow"></span>
 <button id="search" title="搜索" aria-label="搜索" aria-expanded="false" data-icon="search"></button>
-<button id="pin" class="desktop" title="置顶" data-icon="pin"></button><button id="settings" class="desktop" title="透明度与手机同步" data-icon="settings"></button>
+<button id="pin" class="desktop" title="置顶" data-icon="pin"></button><button id="settings" class="desktop" title="窗口、自启动与手机同步" data-icon="settings"></button>
 <button id="min" class="desktop" title="最小化" data-icon="min"></button><button id="close" class="desktop" title="退出" data-icon="x"></button></header>
 <form class="quick"><button id="plus" title="添加" data-icon="plus"></button><input id="quick" placeholder="写下待办，回车添加" maxlength="200" autocomplete="off" disabled><button type="button" id="calendar" title="填写日期与详情" data-icon="date"></button></form>
 <div id="searchBar" hidden><input type="search" id="query" autocomplete="off" aria-label="搜索任务"><button id="exitSearch">取消</button></div>
@@ -94,7 +102,7 @@ const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll
 let v=-1,d,busy=false,arch=false,drag=null,timer,alpha=91,pair=null,offline=false
 function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,3000)}
 const headers={Authorization:'Bearer '+location.hash.slice(1)}
-const graceMs=3000
+const graceMs=1000
 let archiveTimer
 function scheduleArchive(){
  clearTimeout(archiveTimer)
@@ -149,7 +157,7 @@ const expanded=new Set(),searchExpansion=new Map(),query=$('#query')
 let lastDay
 function deadline(value,today,completed){
  const days=(Date.parse(value)-Date.parse(today))/86400000
- const normal={rank:Infinity,style:'',text:chineseDate(value,true)}
+ const normal={rank:Infinity,style:'',text:''}
  if(completed||!Number.isFinite(days)||days>7)return normal
  const text=days<0?'已逾期 '+(-days)+' 天':days===0?'今天到期':'剩 '+days+' 天'
  return {text,style:days<=3?'urgent':'soon',rank:days<=3?days:Infinity}
@@ -162,8 +170,8 @@ function taskRow(t,due,term){
   '<button class="child '+(s.done?'finished':'')+'" data-sub="'+i+'" aria-pressed="'+s.done+'" '+(arch?'disabled':'')+'>'+icon(s.done?'check':'box')+'<span>'+esc(s.name)+'</span></button>'
  ).join('')+'</div>':''
  return '<div class="entry" data-id="'+esc(t.id)+'"><div class="row '+(t.done?'done':'')+'" data-id="'+esc(t.id)+'">'+
- '<button class="check" title="'+(arch?'恢复待办':t.done?'取消完成':'完成，3 秒后归档')+'">'+icon(t.done?'check':'box')+'</button><button class="task grow"><span class="title">'+esc(t.name)+'</span><small class="detail">'+esc(t.note)+'</small></button>'+
- progress+(t.date?'<button title="'+chineseDate(t.date)+'" class="due '+due.style+'">'+due.text+'</button>':'')+
+ '<button class="check" title="'+(arch?'恢复待办':t.done?'取消完成':'完成，1 秒后归档')+'">'+icon(t.done?'check':'box')+'</button><button class="task grow"><span class="title">'+esc(t.name)+'</span><small class="detail">'+esc(t.note)+'</small></button>'+
+ progress+(t.date?'<button title="'+chineseDate(t.date)+'" class="due '+due.style+'"><time datetime="'+esc(t.date)+'">'+chineseDate(t.date,true)+'</time>'+(due.text?'<span>'+due.text+'</span>':'')+'</button>':'')+
  (arch?'<button class="restore">恢复</button>':'<button class="grip" title="拖动排序或分类">'+icon('grip')+'</button>')+'</div>'+children+'</div>'
 }
 function render(){
@@ -201,6 +209,10 @@ function search(open){
 }
 $('#search').onclick=()=>search($('#searchBar').hidden)
 $('#exitSearch').onclick=()=>search(false)
+document.addEventListener('click',e=>{
+ if($('#searchBar').hidden||dlg.open||e.target.closest('#searchBar,button,dialog,.edge,.entry'))return
+ search(false)
+})
 query.oninput=()=>{searchExpansion.clear();if(d)render();main.scrollTop=0}
 query.onkeydown=e=>{if(e.key==='Escape'&&!e.isComposing){e.preventDefault();search(false)}}
 function onBackdrop(e){
@@ -381,7 +393,11 @@ main.onlostpointercapture=main.onpointercancel=main.onpointerup=e=>{
 if(host){
  document.documentElement.classList.add('pc')
  const send=m=>host.postMessage(m)
- $('header').onmousedown=e=>{if(!e.target.closest('button')&&!e.button)send('move')}
+ $('header').onmousedown=e=>{
+  if(e.target.closest('button')||e.button)return
+  if(!$('#searchBar').hidden)search(false)
+  send('move')
+ }
  for(const direction of ['n','s','e','w','nw','ne','sw','se']){
   const edge=document.createElement('div')
   edge.className='edge'+(direction.length===2?' corner':'')
@@ -403,11 +419,29 @@ if(host){
  $('#link').onclick=()=>{if(pair){pair=null;send('disconnect');pairing()}else send('connect')}
  }
  $('#settings').onclick=()=>{
- modal('窗口与同步','<label>窗口不透明度　<span style="display:inline" id="percent">'+alpha+'%</span><input type="range" min="55" max="100" value="'+alpha+'"></label><div id="pair"></div>')
+ modal('窗口与同步','<label>窗口不透明度　<span style="display:inline" id="percent">'+alpha+'%</span><input type="range" min="55" max="100" value="'+alpha+'"></label><label class="startup">开机自启动<input type="checkbox" role="switch" id="startup" disabled></label><small id="startupError" class="danger"></small><div id="pair"></div>')
+ send('startup:get')
+ $('#startup').onchange=e=>{
+  e.target.disabled=true
+  send(e.target.checked?'startup:on':'startup:off')
+ }
  $('input[type=range]').oninput=e=>{send('alpha'+e.target.value);$('#percent').textContent=e.target.value+'%'}
  pairing()
  }
  host.addEventListener('message',({data:a})=>{if(a.error)toast(a.error);if(a.qr){pair=a;pairing()}if(a.alpha){alpha=a.alpha;$('#pin').classList.toggle('active',a.pin)}})
+ host.addEventListener('message',({data:a})=>{
+  const toggle=$('#startup')
+  if(!toggle)return
+  if(a.startupError){
+   toggle.checked=toggle.defaultChecked
+   $('#startupError').textContent=a.startupError
+   toggle.disabled=false
+  }else if(typeof a.startup==='boolean'){
+   toggle.checked=toggle.defaultChecked=a.startup
+   $('#startupError').textContent=''
+   toggle.disabled=false
+  }
+ })
  send('ready')
 }
 async function test(){
@@ -454,23 +488,31 @@ async function test(){
  if(!$('.child.finished'))throw Error('subtask search')
  findTask('详情')
  if(!$('.row'))throw Error('note search')
- $('#exitSearch').click()
+ $('.task').click()
+ if(!dlg.open||$('#searchBar').hidden||query.value!=='详情')throw Error('search result click')
+ $('#cancel').click()
+ main.click()
+ if(!$('#searchBar').hidden||query.value||$('.quick').hidden)throw Error('dismiss search')
  $('.check').click();await wait()
  if(!$('.row.done')||getComputedStyle($('.title')).textDecorationLine!=='line-through')throw Error('strike')
  await new Promise(r=>setTimeout(r,500))
  $('.check').click();await wait()
- await new Promise(r=>setTimeout(r,3000))
+ await new Promise(r=>setTimeout(r,graceMs))
  if(!$('.row')||d.tasks[0].done||d.tasks[0].arch||d.tasks[0].archiveAt)throw Error('undo')
  $('.check').click();await wait()
- await new Promise(r=>setTimeout(r,2200))
+ const deadlineMs=d.tasks[0].archiveAt
+ await new Promise(r=>setTimeout(r,600))
  if(!$('.row.done')||d.tasks[0].arch)throw Error('early archive')
- for(let i=0;i<60&&!d.tasks[0].arch;i++)await new Promise(r=>setTimeout(r,50))
+ for(let i=0;i<18&&!d.tasks[0].arch;i++)await new Promise(r=>setTimeout(r,50))
+ if(Date.now()<deadlineMs||!d.tasks[0].arch)throw Error('archive timing')
  await wait()
  const saved=await (await fetch('/data',{headers})).json()
  if(!saved.data.tasks[0].arch||!saved.data.tasks[0].done||$('.row'))throw Error('auto archive')
  $('#archive').click();findTask('PDF')
  if(!$('.child.finished')||$('.urgent'))throw Error('archive search')
- $('#exitSearch').click();$('.restore').click();await wait()
+ $('footer .grow').click()
+ if(!$('#searchBar').hidden||!arch||query.value)throw Error('dismiss archive search')
+ $('.restore').click();await wait()
  if(d.tasks[0].arch||d.tasks[0].done)throw Error('restore')
  let conflict=await fetch('/data?v=0',{headers,method:'POST',body:JSON.stringify(d)})
  if(conflict.status!==409)throw Error('conflict')
@@ -513,9 +555,23 @@ async function test(){
  render()
  const order=[...main.querySelectorAll('section:first-child .title')].map(el=>el.textContent)
  if(order.join()!=='-2,0,1,3,8,7,4'||main.querySelectorAll('.urgent').length!==5)throw Error('priority '+order)
- if($('.due').textContent!=='已逾期 2 天'||$('.soon').textContent!=='剩 7 天'||deadline('2028-03-01','2028-02-28').text!=='剩 2 天')throw Error('dates')
+ if($('.due span').textContent!=='已逾期 2 天'||$('.soon span').textContent!=='剩 7 天'||deadline('2028-03-01','2028-02-28').text!=='剩 2 天')throw Error('dates')
+ for(const t of d.tasks){
+  const button=main.querySelector('[data-id="'+t.id+'"] .due')
+  if(button.querySelector('time').textContent!==chineseDate(t.date,true))throw Error('missing date')
+  if(t.name==='3'&&button.querySelector('span').textContent!=='剩 3 天')throw Error('countdown')
+  if(t.name==='8'&&button.querySelector('span'))throw Error('early countdown')
+ }
  d=original;render()
- $('#settings').click();$('#link').click()
+ async function expectStartup(value){
+  for(let i=0;i<100&&$('#startup').disabled;i++)await new Promise(r=>setTimeout(r,30))
+  if($('#startup').disabled||$('#startupError').textContent||$('#startup').checked!==value)throw Error('startup '+value)
+ }
+ $('#settings').click();await expectStartup(false)
+ $('#startup').click();await expectStartup(true)
+ $('#cancel').click();$('#settings').click();await expectStartup(true)
+ $('#startup').click();await expectStartup(false)
+ $('#link').click()
  for(let i=0;i<60&&!pair;i++)await new Promise(r=>setTimeout(r,50))
  if(!pair?.qr)throw Error('QR')
  host.postMessage('test:ok '+v)
