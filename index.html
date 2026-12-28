@@ -84,7 +84,7 @@ html:not(.pc) header{cursor:auto}html:not(.pc) input,html:not(.pc) textarea{font
 <header><span class="accent" data-icon="logo"></span><h1>轻记</h1><small id="day"></small><span class="grow"></span>
 <button id="search" title="搜索" aria-label="搜索" aria-expanded="false" data-icon="search"></button>
 <button id="pin" class="desktop" title="置顶" data-icon="pin"></button><button id="settings" class="desktop" title="窗口、自启动与手机同步" data-icon="settings"></button>
-<button id="min" class="desktop" title="最小化" data-icon="min"></button><button id="close" class="desktop" title="退出" data-icon="x"></button></header>
+<button id="min" class="desktop" title="隐藏到系统托盘" data-icon="min"></button><button id="close" class="desktop" title="退出轻记" data-icon="x"></button></header>
 <form class="quick"><button id="plus" title="添加" data-icon="plus"></button><input id="quick" placeholder="写下待办，回车添加" maxlength="200" autocomplete="off" disabled><button type="button" id="calendar" title="填写日期与详情" data-icon="date"></button></form>
 <div id="searchBar" hidden><input type="search" id="query" autocomplete="off" aria-label="搜索任务"><button id="exitSearch">取消</button></div>
 <main></main>
@@ -132,7 +132,16 @@ async function sync(change,automatic=false){
  let next
  if(change){next=JSON.parse(JSON.stringify(d));change(next)}
  let r=await fetch('/data?v='+v,{headers,method:change?'POST':'GET',body:change?JSON.stringify(next):undefined,signal:AbortSignal.timeout(6000)})
- if(r.status===409){if(!automatic){dlg.close();toast('另一端有更新，请核对后重试')}return false}
+ if(r.status===409){
+  if(dlg.open&&!automatic){
+   const fresh=await fetch('/data',{headers,signal:AbortSignal.timeout(6000)})
+   if(!fresh.ok)throw Error()
+   const latest=await fresh.json()
+   v=latest.v;d=latest.data;scheduleArchive();render()
+   dialogError('另一端有更新，输入已保留。请核对后再保存。')
+  }else if(!automatic)toast('另一端有更新，请核对后重试')
+  return false
+ }
  if(!r.ok)throw Error()
  if(offline&&d)render();offline=false
  if(r.status!==204){
@@ -143,7 +152,7 @@ async function sync(change,automatic=false){
   q.disabled=false;render()
  }
  return true
- }catch{offline=true;if(change)toast('未能保存，请检查连接后重试');return false}
+ }catch{offline=true;if(change)(dlg.open?dialogError:toast)('未能保存，请检查连接后重试');return false}
  finally{if(change)busy=false;if(offline)$('#day').textContent='已断开 · 重连中'}
 }
 const dateText=()=>new Date().toLocaleDateString('sv-SE')
@@ -224,15 +233,35 @@ let pressedOutside=false
 dlg.addEventListener('pointerdown',e=>{pressedOutside=e.button===0&&onBackdrop(e)})
 dlg.addEventListener('pointercancel',()=>{pressedOutside=false})
 dlg.addEventListener('click',e=>{
- if(pressedOutside&&onBackdrop(e))dlg.close()
+ if(pressedOutside&&onBackdrop(e))$('#cancel').click()
  pressedOutside=false
 })
+dlg.oncancel=e=>{e.preventDefault();$('#cancel').click()}
+function dialogError(text){
+ const error=$('#dialogError')
+ error.textContent=text
+ error.hidden=false
+ error.scrollIntoView({block:'nearest'})
+}
 function modal(title,body,save,del){
  pressedOutside=false
- dlg.innerHTML='<form><h2>'+title+'</h2>'+body+'<div class="line">'+(del?'<button type="button" class="danger">删除</button>':'')+'<span class="grow"></span><button type="button" id="cancel">'+(save?'取消':'关闭')+'</button>'+(save?'<button class="primary">保存</button>':'')+'</div></form>'
- $('#cancel').onclick=()=>dlg.close()
- $('dialog form').onsubmit=async e=>{e.preventDefault();if(save&&await save())dlg.close()}
- if(del)$('.danger').onclick=async()=>{if(await del())dlg.close()}
+ dlg.innerHTML='<form><h2>'+title+'</h2>'+body+'<p id="dialogError" class="danger" role="alert" hidden></p><div class="line">'+(del?'<button type="button" id="deleteItem" class="danger">删除</button>':'')+'<span class="grow"></span><button type="button" id="cancel">关闭</button>'+(save?'<button class="primary">保存</button>':'')+'</div></form>'
+ const form=$('dialog form')
+ let saving=false
+ async function finish(action){
+  if(saving)return
+  if(!action){dlg.close();return}
+  saving=true
+  try{
+   const result=action()
+   if(result===true){dlg.close();return}
+   form.inert=true
+   if(await result)dlg.close()
+  }finally{form.inert=false;saving=false}
+ }
+ $('#cancel').onclick=()=>finish(save)
+ form.onsubmit=e=>{e.preventDefault();finish(save)}
+ if(del)$('#deleteItem').onclick=()=>finish(del)
  dlg.showModal()
 }
 const uid=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join('')
@@ -251,15 +280,23 @@ function addSubtask(sub){
  if(!sub)input.focus()
 }
 function edit(t,group=d.groups[0],fromQuick=false){
- modal(t?'任务详情':'新待办','<label>待办<input required autofocus maxlength="200" id="name" value="'+esc(t?.name??(fromQuick?q.value:''))+'"></label><div class="line"><label class="grow dateLabel">截止日期<span class="dateField"><span id="dateLabel" aria-hidden="true"></span><input aria-label="截止日期" type="date" id="date" value="'+esc(t?.date||'')+'"></span></label><label class="grow">分类<select id="group">'+d.groups.map(g=>'<option '+(g===(t?.group||group)?'selected':'')+'>'+esc(g)+'</option>').join('')+'</select></label></div><label>详情<textarea id="note" maxlength="8000" placeholder="补充说明…">'+esc(t?.note||'')+'</textarea></label>',async()=>{
+ modal(t?'任务详情':'新待办','<label>待办<input autofocus maxlength="200" id="name" value="'+esc(t?.name??(fromQuick?q.value:''))+'"></label><div class="line"><label class="grow dateLabel">截止日期<span class="dateField"><span id="dateLabel" aria-hidden="true"></span><input aria-label="截止日期" type="date" id="date" value="'+esc(t?.date||'')+'"></span></label><label class="grow">分类<select id="group">'+d.groups.map(g=>'<option '+(g===(t?.group||group)?'selected':'')+'>'+esc(g)+'</option>').join('')+'</select></label></div><label>详情<textarea id="note" maxlength="8000" placeholder="补充说明…">'+esc(t?.note||'')+'</textarea></label>',()=>{
  const item={id:uid(),done:false,arch:false,...t,name:$('#name').value.trim(),date:$('#date').value,note:$('#note').value,group:$('#group').value}
  item.subtasks=[...dlg.querySelectorAll('.subEdit')].map(line=>({
   name:line.querySelector('.subName').value.trim(),done:line.querySelector('input').checked
  })).filter(s=>s.name)
- if(!item.name)return false
- let ok=await sync(n=>{if(t)n.tasks[n.tasks.findIndex(x=>x.id===t.id)]=item;else n.tasks.unshift(item)})
- if(ok&&fromQuick)q.value=''
- return ok
+ if(!item.name){
+  if(!t&&!item.note.trim()&&!item.subtasks.length&&!item.date)return true
+  item.name=t?.name||item.note.trim().split('\n')[0].slice(0,200)||item.subtasks[0]?.name||'未命名待办'
+ }
+ if(t&&item.name===t.name&&item.date===(t.date||'')&&item.group===t.group&&item.note===(t.note||'')&&
+    JSON.stringify(item.subtasks)===JSON.stringify(t.subtasks||[]))return true
+ if(!d.groups.includes(item.group)){dialogError('分类已变更，请选择其他分类。');return false}
+ return sync(n=>{
+  const index=n.tasks.findIndex(x=>x.id===item.id)
+  if(index<0)n.tasks.unshift(item)
+  else n.tasks[index]={...n.tasks[index],name:item.name,date:item.date,note:item.note,group:item.group,subtasks:item.subtasks}
+ }).then(ok=>{if(ok&&fromQuick)q.value='';return ok})
  },t?()=>confirm('删除这条任务？')&&sync(n=>n.tasks=n.tasks.filter(x=>x.id!==t.id)):null)
  $('#note').closest('label').insertAdjacentHTML('afterend','<div id="subs"></div><button type="button" class="accent" id="addSub">＋ 添加子任务</button>')
  $('#addSub').onclick=()=>addSubtask()
@@ -276,9 +313,12 @@ function groupEdit(i){
  let g=d.groups[i]
  modal(g?'编辑分类':'新建分类','<label>分类名称<input autofocus required id="groupName" maxlength="24" value="'+esc(g||'')+'"></label>',()=>{
  let name=$('#groupName').value.trim()
- if(!name||name!==g&&d.groups.includes(name)){toast('请填写不重复的分类名称');return false}
+ if(!name||name===g)return true
+ if(d.groups.includes(name)){dialogError('已有同名分类，请换一个名称。');return false}
+ i=d.groups.indexOf(g)
+ if(i<0)g=undefined
  return sync(n=>{if(!g){n.colors?.push(n.groups.length%4);n.groups.push(name)}else{if(g===inbox(n))n.inbox=name;n.groups[i]=name;n.tasks.forEach(t=>{if(t.group===g)t.group=name})}})
- },g&&g!==inbox(d)?()=>confirm('删除分类并将其中所有任务移至「'+inbox(d)+'」？')&&sync(n=>{n.groups.splice(i,1);n.colors?.splice(i,1);n.tasks.forEach(t=>{if(t.group===g)t.group=inbox(n)})}):null)
+ },g&&g!==inbox(d)?()=>confirm('删除分类并将其中所有任务移至「'+inbox(d)+'」？')&&sync(n=>{const index=n.groups.indexOf(g);if(index<0)return;n.groups.splice(index,1);n.colors?.splice(index,1);n.tasks.forEach(t=>{if(t.group===g)t.group=inbox(n)})}):null)
 }
 $('.quick').onsubmit=async e=>{e.preventDefault();let name=q.value.trim();if(!d||!name)return q.focus()
  if(await sync(n=>n.tasks.unshift({id:uid(),name,date:'',note:'',group:inbox(n),done:false,arch:false}))){if(q.value.trim()===name)q.value='';main.children[d.groups.indexOf(inbox(d))]?.scrollIntoView({block:'start'});q.focus()}}
@@ -445,7 +485,7 @@ if(host){
  send('ready')
 }
 async function test(){
- let wait=async()=>{while(busy)await new Promise(r=>setTimeout(r,20))}
+ let wait=async()=>{while(busy||dlg.querySelector('form')?.inert)await new Promise(r=>setTimeout(r,20))}
  try{
  for(const [direction,x,y] of [['n',.5,0],['s',.5,1],['e',1,.5],['w',0,.5],['nw',0,0],['ne',1,0],['sw',0,1],['se',1,1]]){
   const el=document.elementFromPoint(2+x*(innerWidth-4),2+y*(innerHeight-4))
@@ -563,6 +603,23 @@ async function test(){
   if(t.name==='8'&&button.querySelector('span'))throw Error('early countdown')
  }
  d=original;render()
+ const outside=()=>{
+  dlg.dispatchEvent(new PointerEvent('pointerdown',{clientX:1,clientY:1}))
+  dlg.dispatchEvent(new MouseEvent('click',{clientX:1,clientY:1}))
+ }
+ const count=d.tasks.length
+ $('#calendar').click();$('#note').value='仅写了详情';outside();await wait()
+ if(dlg.open||d.tasks.length!==count+1||d.tasks[0].name!=='仅写了详情')throw Error('outside create')
+ edit(d.tasks[0]);$('#name').value='关闭时保存';$('#addSub').click();$('.subName').value='子任务'
+ $('#cancel').click();await wait()
+ if(dlg.open||d.tasks[0].name!=='关闭时保存'||d.tasks[0].subtasks[0].name!=='子任务')throw Error('close edit')
+ groupEdit();$('#groupName').value='自动保存分类';outside();await wait()
+ if(!d.groups.includes('自动保存分类'))throw Error('outside group')
+ groupEdit(d.groups.length-1);$('#groupName').value='改名测试'
+ dlg.dispatchEvent(new Event('cancel',{cancelable:true}));await wait()
+ if(!d.groups.includes('改名测试')||dlg.open)throw Error('escape group')
+ $('#calendar').click();$('#cancel').click();await wait()
+ if(d.tasks.length!==count+1||dlg.open)throw Error('empty create')
  async function expectStartup(value){
   for(let i=0;i<100&&$('#startup').disabled;i++)await new Promise(r=>setTimeout(r,30))
   if($('#startup').disabled||$('#startupError').textContent||$('#startup').checked!==value)throw Error('startup '+value)

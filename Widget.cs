@@ -16,6 +16,54 @@ class Widget : Form {
     static readonly string key=Guid.NewGuid().ToString("N");
     static readonly string html=new StreamReader(typeof(Widget).Assembly.GetManifestResourceStream("ui")).ReadToEnd();
     readonly WebView2 view=new(){Dock=DockStyle.Fill};
+    readonly NotifyIcon tray=new();
+    readonly ContextMenuStrip trayMenu=new();
+    readonly Icon trayIcon=CreateTrayIcon();
+    static Icon CreateTrayIcon(){
+        using var bitmap=new Bitmap(32,32);
+        using var g=Graphics.FromImage(bitmap);
+        g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var mint=new SolidBrush(Color.FromArgb(153,231,203));
+        g.FillEllipse(mint,1,1,30,30);
+        using var pen=new Pen(Color.FromArgb(22,58,49),4){
+            StartCap=System.Drawing.Drawing2D.LineCap.Round,
+            EndCap=System.Drawing.Drawing2D.LineCap.Round,
+            LineJoin=System.Drawing.Drawing2D.LineJoin.Round
+        };
+        g.DrawLines(pen,new Point[]{new(8,16),new(14,22),new(24,10)});
+        var handle=bitmap.GetHicon();
+        try{using var icon=Icon.FromHandle(handle);return (Icon)icon.Clone();}
+        finally{DestroyIcon(handle);}
+    }
+    void Reveal(){
+        if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+        if(!Visible)Show();
+        BringToFront();
+        Activate();
+    }
+    void ToggleWindow(){
+        if(Visible&&WindowState!=FormWindowState.Minimized)Hide();
+        else Reveal();
+    }
+    void SetupTray(){
+        ShowInTaskbar=false;
+        Icon=trayIcon;
+        var toggle=trayMenu.Items.Add("显示轻记",null,(_,_)=>ToggleWindow());
+        trayMenu.Opening+=(_,_)=>toggle.Text=Visible&&WindowState!=FormWindowState.Minimized?"隐藏轻记":"显示轻记";
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add("退出轻记",null,(_,_)=>Close());
+        tray.Text="轻记";
+        tray.Icon=trayIcon;
+        tray.ContextMenuStrip=trayMenu;
+        tray.MouseClick+=(_,e)=>{if(e.Button==MouseButtons.Left)ToggleWindow();};
+        tray.Visible=true;
+        FormClosed+=(_,_)=>{
+            tray.Visible=false;
+            tray.Dispose();
+            trayMenu.Dispose();
+            trayIcon.Dispose();
+        };
+    }
     readonly object gate=new();
     WebApplication local,lan;
     string data="""{"groups":["收集箱","工作","生活"],"tasks":[]}""";
@@ -45,11 +93,17 @@ class Widget : Form {
             Application.ExecutablePath,StringComparison.OrdinalIgnoreCase);
     }
     [STAThread] static void Main(){
-        using var singleton=new Mutex(true,test?"QingJiTest":"QingJiDesktop1",out var first);
-        if(!first){MessageBox.Show("轻记已在运行，请从任务栏打开。");return;}
+        string instance=test?"QingJiTest":"QingJiDesktop1";
+        using var wake=new EventWaitHandle(false,EventResetMode.AutoReset,instance+".Show");
+        using var singleton=new Mutex(true,instance,out var first);
+        if(!first){wake.Set();return;}
         ApplicationConfiguration.Initialize();
         Directory.CreateDirectory(dir);
-        Application.Run(new Widget());
+        using var widget=new Widget();
+        using var poll=new System.Windows.Forms.Timer{Interval=400};
+        poll.Tick+=(_,_)=>{if(wake.WaitOne(0))widget.Reveal();};
+        poll.Start();
+        Application.Run(widget);
     }
     WebApplication Listen(string ip,int port,string token){
         var b=WebApplication.CreateSlimBuilder();
@@ -96,6 +150,7 @@ class Widget : Form {
     }
     public Widget(){
         Text="轻记"; FormBorderStyle=FormBorderStyle.None;Opacity=.91;BackColor=Color.FromArgb(28,34,43);
+        SetupTray();
         MinimumSize=new Size(320,360);Size=new Size(392,566);
         StartPosition=FormStartPosition.Manual;
         var area=Screen.PrimaryScreen.WorkingArea;
@@ -137,9 +192,20 @@ class Widget : Form {
                         }
                         return;
                     }
-                    if(test && m.StartsWith("test:")){File.WriteAllText(Path.Combine(dir,"result"),m);Close();return;}
+                    if(test && m.StartsWith("test:")){
+                        if(m.StartsWith("test:ok")){
+                            Reveal();
+                            ToggleWindow();
+                            if(Visible||ShowInTaskbar||!tray.Visible||tray.Icon==null)m="test:tray hide failed";
+                            trayMenu.Items[0].PerformClick();
+                            if(!Visible||ShowInTaskbar)m="test:tray restore failed";
+                        }
+                        File.WriteAllText(Path.Combine(dir,"result"),m);
+                        trayMenu.Items[2].PerformClick();
+                        return;
+                    }
                     if(m=="close"){Close();return;}
-                    if(m=="min"){WindowState=FormWindowState.Minimized;return;}
+                    if(m=="min"){Hide();return;}
                     int hit=m switch {
                         "move"=>2, "w"=>10, "e"=>11, "n"=>12, "nw"=>13,
                         "ne"=>14, "s"=>15, "sw"=>16, "se"=>17, _=>0
@@ -173,6 +239,7 @@ class Widget : Form {
             }catch(Exception ex){if(test)File.WriteAllText(Path.Combine(dir,"result"),ex.ToString());else MessageBox.Show(ex.Message);Close();}
         };
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool ReleaseCapture();
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,int w,int l);
 }
