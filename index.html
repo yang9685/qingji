@@ -15,6 +15,18 @@ header{height:64px;flex:none;cursor:move}h1{font-size:19px;margin:0 5px;letter-s
 .quick{padding:4px 6px;background:#ffffff0d}.quick input{background:none;padding:8px 0;border:0;flex:1}
 .quick:focus-within,input:focus,textarea:focus,select:focus{border-color:#99e7cb88}
 main{overflow:auto;scrollbar-width:thin;scrollbar-color:#ffffff22 transparent;flex:1;padding:4px 0 20px}
+#habits{border-bottom:1px solid var(--line);padding:6px 0}
+.habitHead{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mint);padding-left:5px}
+.habitHead svg{width:16px}
+#habitCount{color:var(--mint);font-variant-numeric:tabular-nums}
+.habit{display:flex;align-items:center;gap:5px;min-height:39px;border-radius:8px}
+.habit:hover{background:#ffffff06}
+.habitCheck{width:33px;height:38px;color:#98a7b6}
+.habit.done .habitCheck{color:var(--mint)}
+.habitEdit{justify-content:space-between;color:inherit;text-align:left;padding:7px 4px 7px 2px}
+.habitEdit .title{overflow-wrap:anywhere}
+.habitEdit small{white-space:nowrap;font-variant-numeric:tabular-nums}
+.habitTimes input{width:100%;min-width:0}
 section{border-radius:10px;margin-top:8px;padding:3px 0 6px}
 h3{font-size:13px;margin:0;height:37px;color:#d3dce6}
 h3 i{margin:0 5px;width:7px;height:7px;border-radius:50%}
@@ -55,6 +67,14 @@ main.filtered :is(h3,[data-group],.row,.row button){cursor:pointer;touch-action:
 #toast{bottom:60px;left:50%;transform:translateX(-50%);background:#edf2f7;color:#192432;white-space:normal;width:max-content}
 footer{height:53px;border-top:1px solid var(--line);flex:none;font-size:13px}
 dialog{background:#242d38;color:inherit;border:1px solid #ffffff1c;padding:18px;border-radius:16px;width:min(94%,385px);max-height:94%;box-shadow:0 18px 50px #0005}
+.pc #mobileNote{display:none}
+#notePad{display:block;width:100%;height:clamp(92px,26vh,225px);resize:vertical;line-height:1.7;user-select:text}
+#memoList{margin:8px 0 14px;max-height:29vh;overflow:auto;scrollbar-width:thin}
+#memoList button{width:100%;display:block;text-align:left;border-bottom:1px solid var(--line);padding:9px 6px}
+#memoList span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#eef4f6;margin-top:4px}
+#memoList button.selected{background:#99e7cb12}
+#memoList button.selected small{color:var(--mint)}
+.memoHead{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
 dialog::backdrop{background:#070d1666}h2{font-size:16px;margin:0 0 14px}
 label{display:block;color:#b7c3d1;font-size:12px;margin:12px 0}
 label>*{display:block;width:100%;font-size:14px;color:white;margin-top:5px}
@@ -80,14 +100,23 @@ html:not(.pc) header{cursor:auto}html:not(.pc) input,html:not(.pc) textarea{font
 .dateField input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}
 .dateField:has(input:invalid),.dateField .unset{color:var(--low)}
 .line .dateLabel{flex:1.4}
+@media(prefers-reduced-motion:no-preference){
+ button{transition:background-color .14s,color .14s}
+ button svg{transition:transform .16s cubic-bezier(.2,.8,.3,1.5)}
+ button:active svg{transform:scale(.82)}
+ dialog[open]{animation:pop .19s cubic-bezier(.2,.86,.32,1.28)}
+ #searchBar:not([hidden]){animation:pop .16s ease-out;transform-origin:top}
+ @keyframes pop{from{opacity:0;transform:translateY(-5px) scale(.97)}to{opacity:1;transform:none}}
+}
 </style>
 <header><span class="accent" data-icon="logo"></span><h1>轻记</h1><small id="day"></small><span class="grow"></span>
+<button id="mobileNote" class="accent">速记</button>
 <button id="search" title="搜索" aria-label="搜索" aria-expanded="false" data-icon="search"></button>
 <button id="pin" class="desktop" title="置顶" data-icon="pin"></button><button id="settings" class="desktop" title="窗口、自启动与手机同步" data-icon="settings"></button>
 <button id="min" class="desktop" title="隐藏到系统托盘" data-icon="min"></button><button id="close" class="desktop" title="退出轻记" data-icon="x"></button></header>
 <form class="quick"><button id="plus" title="添加" data-icon="plus"></button><input id="quick" placeholder="写下待办，回车添加" maxlength="200" autocomplete="off" disabled><button type="button" id="calendar" title="填写日期与详情" data-icon="date"></button></form>
 <div id="searchBar" hidden><input type="search" id="query" autocomplete="off" aria-label="搜索任务"><button id="exitSearch">取消</button></div>
-<main></main>
+<main><aside id="habits" hidden></aside><div id="groups"></div></main>
 <footer><button id="archive"></button><span class="grow"></span><button id="addGroup">＋ 分类</button></footer>
 <button class="desktop" id="resize" data-icon="resize"></button>
 <dialog></dialog><div id="toast" hidden></div><div id="ghost" hidden></div>
@@ -96,6 +125,7 @@ const $=s=>document.querySelector(s), main=$('main'),dlg=$('dialog'),q=$('#quick
 const paths={logo:'M19 12v6a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h8 M8 11l4 4 10-11',pin:'M8 3h8l-1 7 4 4v1H5v-1l4-4z M12 15v7',settings:'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0',min:'M5 12h14',x:'M6 6l12 12M6 18L18 6',plus:'M12 4v16M4 12h16',date:'M4 6h16v15H4zM4 10h16M8 3v5m8-5v5',resize:'M9 21L21 9M16 21l5-5',archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',check:'M7 12l3 3 7-7',grip:'M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1'}
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+(['check','box'].includes(k)?'<rect x="2.5" y="2.5" width="19" height="19" rx="5"/>':'')+'<path d="'+(paths[k]||'')+'" '+(k=='grip'?'stroke-width="3"':'')+'/></svg>'
 paths.search='M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5'
+paths.repeat='M3 11a9 9 0 0 1 15-5l3 3m0-6v6h-6M21 13a9 9 0 0 1-15 5l-3-3m0 6v-6h6'
 paths.arrow='M9 6l6 6-6 6'
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -148,6 +178,7 @@ async function sync(change,automatic=false){
   let a=await r.json()
   if(!change&&(dlg.open||drag||busy||initial!==v))return false
   v=a.v;d=a.data
+  sendNotes()
   scheduleArchive()
   q.disabled=false;render()
  }
@@ -183,6 +214,60 @@ function taskRow(t,due,term){
  progress+(t.date?'<button title="'+chineseDate(t.date)+'" class="due '+due.style+'"><time datetime="'+esc(t.date)+'">'+chineseDate(t.date,true)+'</time>'+(due.text?'<span>'+due.text+'</span>':'')+'</button>':'')+
  (arch?'<button class="restore">恢复</button>':'<button class="grip" title="拖动排序或分类">'+icon('grip')+'</button>')+'</div>'+children+'</div>'
 }
+const groups=$('#groups'),habitPanel=$('#habits')
+function renderHabits(today,term){
+ const all=d.habits||[]
+ const shown=all.filter(h=>h.name.toLowerCase().includes(term))
+ habitPanel.hidden=arch||!!term&&!shown.length
+ if(habitPanel.hidden){habitPanel.replaceChildren();return}
+ const completed=all.filter(h=>h.completedOn===today).length
+ const counter=all.length?'已完成 '+completed+'/'+all.length:''
+ habitPanel.innerHTML='<div class="habitHead">'+icon('repeat')+'<strong>今日习惯</strong>'+
+  '<small id="habitCount" aria-live="polite">'+counter+'</small><span class="grow"></span>'+
+  (term?'':'<button id="addHabit" title="添加习惯" aria-label="添加习惯">'+icon('plus')+(all.length?'':'添加习惯')+'</button>')+'</div>'+
+  shown.sort((a,b)=>a.start.localeCompare(b.start)).map(h=>{
+   const done=h.completedOn===today
+   const period=h.start?esc(h.start)+' – '+esc(h.end):'全天'
+   return '<div class="habit'+(done?' done':'')+'" data-habit="'+esc(h.id)+'">'+
+    '<button class="habitCheck" aria-pressed="'+done+'" title="'+(done?'取消今日完成':'完成今日习惯')+'">'+icon(done?'check':'box')+'</button>'+
+    '<button class="habitEdit grow" title="编辑习惯"><span class="title">'+esc(h.name)+'</span><small>'+period+'</small></button></div>'
+  }).join('')
+}
+function editHabit(h){
+ modal(h?'编辑习惯':'添加习惯',
+  '<label>习惯名称<input autofocus maxlength="200" id="habitName" placeholder="例如，晨读" value="'+esc(h?.name||'')+'"></label>'+
+  '<div class="line habitTimes"><label class="grow">开始时间<input type="time" id="habitStart" value="'+esc(h?.start||'')+'"></label>'+
+  '<label class="grow">结束时间<input type="time" id="habitEnd" value="'+esc(h?.end||'')+'"></label></div>'+
+  '<p>每天重复，零点重置。时间留空表示全天。</p>',()=>{
+   const name=$('#habitName').value.trim()||h?.name
+   const start=$('#habitStart').value,end=$('#habitEnd').value
+   if(!name)return true
+   if(!!start!==!!end||start&&start>=end){
+    dialogError('请填写当天的起止时间，结束时间应晚于开始时间。也可以将两项都留空。')
+    return false
+   }
+   if(h&&h.name===name&&h.start===start&&h.end===end)return true
+   return sync(n=>{
+    n.habits??=[]
+    const existing=n.habits.find(x=>x.id===h?.id)
+    if(existing)Object.assign(existing,{name,start,end})
+    else n.habits.push({id:uid(),name,start,end,completedOn:null})
+   })
+  },h?()=>confirm('删除这个每日习惯？')&&sync(n=>{n.habits=n.habits.filter(x=>x.id!==h.id)}):null)
+}
+habitPanel.onclick=e=>{
+ const button=e.target.closest('button')
+ if(!button||busy)return
+ e.stopPropagation()
+ if(button.id==='addHabit')return editHabit()
+ const id=button.closest('.habit').dataset.habit
+ if(button.matches('.habitEdit'))return editHabit(d.habits.find(x=>x.id===id))
+ const today=dateText()
+ sync(n=>{
+  const habit=n.habits.find(x=>x.id===id)
+  habit.completedOn=habit.completedOn===today?null:today
+ })
+}
 function render(){
  const term=query.value.trim().toLowerCase(),searching=!$('#searchBar').hidden
  main.classList.toggle('filtered',searching)
@@ -192,7 +277,8 @@ function render(){
  $('.quick').hidden=$('#addGroup').hidden=arch||searching
  const today=dateText()
  lastDay=today
- main.innerHTML=d.groups.map((g,i)=>{
+ renderHabits(today,term)
+ groups.innerHTML=d.groups.map((g,i)=>{
  const ts=d.tasks.filter(t=>t.group===g&&!!t.arch===arch&&(!term||
   [g,t.name,t.note,...(t.subtasks||[]).map(s=>s.name)].some(s=>s?.toLowerCase().includes(term))))
   .map(t=>({t,due:deadline(t.date,today,arch)}))
@@ -200,18 +286,25 @@ function render(){
  if(!arch)ts.sort((a,b)=>a.due.rank===b.due.rank?0:a.due.rank-b.due.rank)
  return '<section data-g="'+i+'"><h3><i style="background:'+['#99e7cb','#9bbcff','#edbd91','#cabaef'][d.colors?.[i]??i%4]+'"></i><button data-group="'+i+'" title="'+(arch?'编辑分类':'单击编辑，拖动排序')+'">'+esc(g)+'</button><small>'+ts.length+'</small><span class="grow"></span>'+(arch?'':'<button data-add="'+i+'" title="添加待办">'+icon('plus')+'</button>')+'</h3>'+
  (ts.map(({t,due})=>taskRow(t,due,term)).join('')||'<button class="empty" data-add="'+i+'">添加或拖到这里</button>')+'</section>'
- }).join('')||(term?'<p>没有找到匹配的任务</p>':'<p>还没有归档的任务</p>')
+ }).join('')||(term?(habitPanel.hidden?'<p>没有找到匹配的任务</p>':''):'<p>还没有归档的任务</p>')
 }
 function refreshDay(){if(d&&!drag&&lastDay!==dateText())render()}
+function scheduleMidnight(){
+ const next=new Date()
+ next.setHours(24,0,0,0)
+ setTimeout(()=>{refreshDay();scheduleMidnight()},Math.max(100,next.getTime()-Date.now()+50))
+}
+scheduleMidnight()
 setInterval(refreshDay,15000)
 document.addEventListener('visibilitychange',refreshDay)
+window.addEventListener('focus',refreshDay)
 function search(open){
  searchExpansion.clear()
  $('#searchBar').hidden=!open
  $('#search').classList.toggle('active',open)
  $('#search').setAttribute('aria-expanded',String(open))
  query.value=''
- query.placeholder=arch?'搜索归档':'搜索待办'
+ query.placeholder=arch?'搜索归档':'搜索待办和习惯'
  if(d)render()
  main.scrollTop=0
  if(open)query.focus()
@@ -243,6 +336,7 @@ function dialogError(text){
  error.hidden=false
  error.scrollIntoView({block:'nearest'})
 }
+let closeEditor
 function modal(title,body,save,del){
  pressedOutside=false
  dlg.innerHTML='<form><h2>'+title+'</h2>'+body+'<p id="dialogError" class="danger" role="alert" hidden></p><div class="line">'+(del?'<button type="button" id="deleteItem" class="danger">删除</button>':'')+'<span class="grow"></span><button type="button" id="cancel">关闭</button>'+(save?'<button class="primary">保存</button>':'')+'</div></form>'
@@ -259,10 +353,73 @@ function modal(title,body,save,del){
    if(await result)dlg.close()
   }finally{form.inert=false;saving=false}
  }
- $('#cancel').onclick=()=>finish(save)
+ closeEditor=()=>finish(save)
+ $('#cancel').onclick=closeEditor
  form.onsubmit=e=>{e.preventDefault();finish(save)}
  if(del)$('#deleteItem').onclick=()=>finish(del)
  dlg.showModal()
+}
+async function toggleNotes(){
+ if(!d||busy||drag)return
+ const wasNote=dlg.open&&!!$('#notePad')
+ if(dlg.open)await closeEditor()
+ if(!dlg.open&&!wasNote)openNote()
+}
+$('#mobileNote').onclick=toggleNotes
+function sendNotes(saved){
+ if(host&&d)host.postMessage('notes:'+JSON.stringify({notes:d.notes||[],saved}))
+}
+host?.addEventListener('message',async({data:msg})=>{
+ if(msg.getNotes)sendNotes()
+ const note=msg.writeNote
+ if(!note)return
+ for(let i=0;i<240&&(!d||busy||drag);i++)await new Promise(r=>setTimeout(r,40))
+ if(!d||busy||drag)return sendNotes(false)
+ const previous=d.notes?.find(x=>x.id===note.id)
+ if((previous?.updated??null)!==note.previous)return sendNotes(false)
+ const saved=await sync(n=>{
+  n.notes=(n.notes||[]).filter(x=>x.id!==note.id)
+  if(!note.remove)n.notes.unshift({id:note.id,text:note.text,updated:Date.now()})
+ },true)
+ sendNotes(saved)
+})
+function openNote(current){
+ const notes=d.notes||[]
+ const list=notes.map((n,i)=>{
+  const stamp=new Date(n.updated).toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+  return '<button type="button" data-memo="'+i+'" class="'+(n===current?'selected':'')+'"><small>'+esc(stamp)+'</small><span>'+esc(n.text.trim().slice(0,150)||'空白速记')+'</span></button>'
+ }).join('')
+ modal(current?'编辑速记':'速记',
+  '<textarea autofocus id="notePad" aria-label="速记内容" placeholder="随手记点什么…">'+esc(current?.text||'')+'</textarea>'+
+  '<div class="memoHead"><small>历史速记 · '+notes.length+'</small>'+(current?'<button class="accent" type="button" id="newMemo">＋ 新速记</button>':'<small>关闭时自动保存</small>')+'</div>'+
+  '<div id="memoList">'+list+'</div>',()=>{
+   const text=$('#notePad').value
+   if((!current&&!text.trim())||text===current?.text)return true
+   const id=current?.id||uid()
+   return sync(n=>{
+    n.notes=(n.notes||[]).filter(x=>x.id!==id)
+    n.notes.unshift({id,text,updated:Date.now()})
+   })
+  },current?()=>confirm('删除这条速记？')&&sync(n=>{n.notes=n.notes.filter(x=>x.id!==current.id)}):null)
+ const pad=$('#notePad')
+ pad.value=current?.text||''
+ pad.focus()
+ pad.setSelectionRange(pad.value.length,pad.value.length)
+ pad.onkeydown=e=>{
+  if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.isComposing){
+   e.preventDefault();closeEditor()
+  }
+ }
+ async function switchNote(target){
+  if(busy||target&&target.id===current?.id)return
+  await closeEditor()
+  if(!dlg.open)openNote(target?d.notes.find(n=>n.id===target.id):null)
+ }
+ $('#memoList').onclick=e=>{
+  const item=e.target.closest('[data-memo]')
+  if(item)switchNote(notes[+item.dataset.memo])
+ }
+ if(current)$('#newMemo').onclick=()=>switchNote(null)
 }
 const uid=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join('')
 function addSubtask(sub){
@@ -321,7 +478,7 @@ function groupEdit(i){
  },g&&g!==inbox(d)?()=>confirm('删除分类并将其中所有任务移至「'+inbox(d)+'」？')&&sync(n=>{const index=n.groups.indexOf(g);if(index<0)return;n.groups.splice(index,1);n.colors?.splice(index,1);n.tasks.forEach(t=>{if(t.group===g)t.group=inbox(n)})}):null)
 }
 $('.quick').onsubmit=async e=>{e.preventDefault();let name=q.value.trim();if(!d||!name)return q.focus()
- if(await sync(n=>n.tasks.unshift({id:uid(),name,date:'',note:'',group:inbox(n),done:false,arch:false}))){if(q.value.trim()===name)q.value='';main.children[d.groups.indexOf(inbox(d))]?.scrollIntoView({block:'start'});q.focus()}}
+ if(await sync(n=>n.tasks.unshift({id:uid(),name,date:'',note:'',group:inbox(n),done:false,arch:false}))){if(q.value.trim()===name)q.value='';groups.children[d.groups.indexOf(inbox(d))]?.scrollIntoView({block:'nearest'});q.focus()}}
 $('#calendar').onclick=()=>d&&edit(null,inbox(d),true)
 $('#archive').onclick=()=>{if(d){arch=!arch;search(false)}}
 $('#addGroup').onclick=()=>d&&groupEdit()
@@ -375,7 +532,7 @@ function target(e){
  if(drag.groupIndex!=null){
   const bounds=main.getBoundingClientRect()
   if(e.clientX<bounds.left||e.clientX>bounds.right||e.clientY<bounds.top||e.clientY>bounds.bottom)return
-  const others=[...main.children].filter((s,i)=>i!==drag.groupIndex)
+  const others=[...groups.children].filter((s,i)=>i!==drag.groupIndex)
   const index=others.findIndex(s=>{
    const r=s.querySelector('h3').getBoundingClientRect()
    return e.clientY<r.top+r.height/2
@@ -403,7 +560,7 @@ main.onpointermove=e=>{
   if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return
   drag.active=true
   main.classList.add('dragging')
-  if(drag.groupIndex!=null)main.children[drag.groupIndex].classList.add('moving')
+  if(drag.groupIndex!=null)groups.children[drag.groupIndex].classList.add('moving')
  }
  let gh=$('#ghost');gh.hidden=false;gh.style.left=Math.min(e.clientX,innerWidth-gh.offsetWidth-5)+'px';gh.style.top=e.clientY-50+'px'
  drag.y=e.clientY;drag.x=e.clientX;target(e)
@@ -572,10 +729,10 @@ async function test(){
  $('.task').dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}))
  if(dlg.open||d.tasks[0].group!=='收集箱')throw Error('drag')
  async function moveGroup(from,to,down){
-  const label=main.children[from].querySelector('[data-group]')
+  const label=groups.children[from].querySelector('[data-group]')
   label.setPointerCapture=()=>{}
   main.onpointerdown({...press,target:label,clientY:label.getBoundingClientRect().top})
-  const heading=main.children[to].querySelector('h3')
+  const heading=groups.children[to].querySelector('h3')
   heading.scrollIntoView({block:'nearest'})
   const r=heading.getBoundingClientRect()
   const end={...ev,clientY:down?r.bottom-2:r.top+2}
@@ -584,7 +741,7 @@ async function test(){
   main.onpointerup(end);await wait()
  }
  await moveGroup(0,2,true)
- if(d.groups[2]!=='收集箱'||inbox(d)!=='收集箱'||!main.children[2].querySelector('.task'))throw Error('group down')
+ if(d.groups[2]!=='收集箱'||inbox(d)!=='收集箱'||!groups.children[2].querySelector('.task'))throw Error('group down')
  await moveGroup(2,0,false)
  if(d.groups.join()!=='收集箱,工作,生活'||dlg.open)throw Error('group up')
  const original=d
@@ -620,6 +777,56 @@ async function test(){
  if(!d.groups.includes('改名测试')||dlg.open)throw Error('escape group')
  $('#calendar').click();$('#cancel').click();await wait()
  if(d.tasks.length!==count+1||dlg.open)throw Error('empty create')
+ const tasksBefore=JSON.stringify(d.tasks)
+ $('#addHabit').click();$('#habitName').value='晚间散步'
+ $('#habitStart').value='19:00';$('#habitEnd').value='19:30'
+ outside();await wait()
+ $('#addHabit').click();$('#habitName').value='晨读'
+ $('#habitStart').value='08:00';$('#habitEnd').value='07:00'
+ $('#cancel').click();await wait()
+ if(!dlg.open||$('#dialogError').hidden)throw Error('habit validation')
+ $('#habitEnd').value='08:30';$('dialog form').requestSubmit();await wait()
+ if($('.habit .title').textContent!=='晨读'||$('#habitCount').textContent!=='已完成 0/2')throw Error('habit order')
+ $('.habitCheck').click();await wait()
+ await new Promise(r=>setTimeout(r,graceMs+150))
+ if(!$('.habit.done')||getComputedStyle($('.habit .title')).textDecorationLine!=='line-through'||$('#habitCount').textContent!=='已完成 1/2')throw Error('habit check')
+ $('.habitEdit').click();$('#habitName').value='晨读英文';outside();await wait()
+ const persisted=await (await fetch('/data',{headers})).json()
+ if(persisted.data.habits.find(h=>h.name==='晨读英文')?.completedOn!==dateText()||JSON.stringify(persisted.data.tasks)!==tasksBefore)throw Error('habit persistence')
+ findTask('英文')
+ if(main.querySelectorAll('.habit').length!==1||$('.row'))throw Error('habit search')
+ $('#exitSearch').click();$('#archive').click()
+ if(!habitPanel.hidden||$('.habit'))throw Error('habit archived')
+ $('#archive').click()
+ renderHabits(offset(1),'')
+ if($('.habit.done')||$('#habitCount').textContent!=='已完成 0/2')throw Error('habit reset')
+ render();$('.habitCheck').click();await wait()
+ if($('.habit.done')||$('#habitCount').textContent!=='已完成 0/2')throw Error('habit undo')
+ const beforeNotes=JSON.stringify([d.tasks,d.habits])
+ await toggleNotes()
+ if(!dlg.open||!$('#notePad')||document.activeElement!==$('#notePad'))throw Error('note open')
+ $('#notePad').value='第一条\n<测试>'
+ outside();await wait()
+ if(dlg.open||d.notes[0].text!=='第一条\n<测试>')throw Error('note save')
+ await toggleNotes()
+ $('#notePad').value='第二条'
+ $('#memoList button').click();await wait()
+ if($('#notePad').value!=='第一条\n<测试>'||d.notes.length!==2)throw Error('note history')
+ $('#notePad').value='修改第一条'
+ $('#notePad').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true}))
+ await wait()
+ const storedNotes=await (await fetch('/data',{headers})).json()
+ if(dlg.open||storedNotes.data.notes[0].text!=='修改第一条'||storedNotes.data.notes.length!==2||JSON.stringify([d.tasks,d.habits])!==beforeNotes)throw Error('note edit')
+ await toggleNotes();await toggleNotes()
+ if(dlg.open||d.notes.length!==2)throw Error('note toggle')
+ openNote(d.notes[1]);$('#notePad').value='';outside();await wait()
+ const cleared=await (await fetch('/data',{headers})).json()
+ if(dlg.open||cleared.data.notes[0].text!==''||cleared.data.notes.length!==2)throw Error('clear note on close')
+ let pageResult
+ host.addEventListener('message',e=>{if(e.data.pageResult)pageResult=e.data.pageResult})
+ host.postMessage('openNotes')
+ for(let i=0;i<200&&!pageResult;i++)await new Promise(r=>setTimeout(r,40))
+ if(pageResult!=='ok'||dlg.open||d.notes.length!==2||d.notes[0].text!=='离开笔记页自动保存')throw Error('note page '+pageResult)
  async function expectStartup(value){
   for(let i=0;i<100&&$('#startup').disabled;i++)await new Promise(r=>setTimeout(r,30))
   if($('#startup').disabled||$('#startupError').textContent||$('#startup').checked!==value)throw Error('startup '+value)
@@ -629,7 +836,7 @@ async function test(){
  $('#cancel').click();$('#settings').click();await expectStartup(true)
  $('#startup').click();await expectStartup(false)
  $('#link').click()
- for(let i=0;i<60&&!pair;i++)await new Promise(r=>setTimeout(r,50))
+ for(let i=0;i<180&&!pair;i++)await new Promise(r=>setTimeout(r,50))
  if(!pair?.qr)throw Error('QR')
  host.postMessage('test:ok '+v)
  }catch(e){host.postMessage('test:'+e.stack)}

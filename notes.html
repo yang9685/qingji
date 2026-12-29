@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;background:#222933;color:#edf3f7;font:14px "Microsoft YaHei UI",sans-serif;--green:#99e7cb;--low:#a6b3c3;--line:#ffffff17}
+body{height:100vh;display:flex;flex-direction:column;margin:0;padding:0 15px;border:1px solid var(--line);user-select:none}
+header,footer{display:flex;align-items:center;gap:5px;flex:none}
+header{height:54px;border-bottom:1px solid var(--line)}
+b{font-size:16px;color:var(--green);letter-spacing:1px}
+.grow{flex:1}
+button{border:0;background:none;color:var(--low);font:inherit;padding:6px;border-radius:7px;cursor:pointer;display:flex;align-items:center;gap:5px;font-size:13px}
+button:hover{background:#ffffff0e;color:white}
+svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+textarea{flex:1;background:none;color:inherit;resize:none;border:0;outline:none;line-height:1.85;font:15px/1.85 "Microsoft YaHei UI",sans-serif;padding:10px 0;min-height:0;user-select:text}
+textarea::placeholder{color:#8997a8}
+small,footer{color:var(--low);font-size:12px}
+#stamp{padding-top:14px}
+footer{height:46px;border-top:1px solid var(--line)}
+#save{color:var(--green)}
+#remove:hover{color:#ffa994}
+#history{overflow:auto;flex:1;padding-top:4px}
+#history button{display:block;text-align:left;width:100%;border-bottom:1px solid var(--line);padding:12px 4px;line-height:1.6}
+#history span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;color:#f5f7fa;font-size:14px;margin-top:4px}
+#history p{color:var(--low);text-align:center;margin-top:30%}
+#warning{color:#ffad94;font-size:12px}
+@media(prefers-reduced-motion:no-preference){
+ button{transition:transform .12s,background-color .15s,color .15s}
+ button:active{transform:scale(.94)}
+}
+[hidden]{display:none!important}
+</style>
+<header><b>速记</b><div class="grow"></div><button id="list">历史</button><button id="add">＋ 新建</button><button id="close" title="保存并收起" aria-label="收起"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18L18 6"/></svg></button></header>
+<small id="stamp"></small>
+<textarea id="pad" placeholder="随手记点什么…" aria-label="速记内容" spellcheck="false"></textarea>
+<div id="history" hidden></div>
+<div id="warning" role="alert"></div>
+<footer><small id="status"></small><div class="grow"></div><button id="remove" title="删除此条"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button><button id="save">保存</button></footer>
+<script>
+const $=id=>document.getElementById(id),pad=$('pad'),historyPane=$('history'),bridge=chrome.webview
+const post=m=>bridge.postMessage(m)
+let notes=[],current=null,dirty=false,timer,resolveWrite,pending,locked=false
+function stamp(ms){
+ return new Date(ms).toLocaleString('zh-CN',{month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+}
+function paint(){
+ $('stamp').textContent=current?stamp(current.updated):stamp(Date.now())
+ $('remove').hidden=!current
+ $('status').textContent=dirty?'正在保存…':current?'已保存 · '+pad.value.length+' 字':'自动保存'
+ $('save').disabled=!dirty
+}
+function edit(note){
+ clearTimeout(timer)
+ current=note||null
+ dirty=false
+ pad.value=current?.text||''
+ historyPane.hidden=true
+ $('stamp').hidden=pad.hidden=document.querySelector('footer').hidden=false
+ $('list').textContent='历史'
+ $('warning').textContent=''
+ paint()
+ pad.focus()
+ pad.setSelectionRange(pad.value.length,pad.value.length)
+}
+function historyList(){
+ historyPane.hidden=false
+ $('list').textContent='返回'
+ $('stamp').hidden=pad.hidden=document.querySelector('footer').hidden=true
+ historyPane.replaceChildren()
+ if(!notes.length)historyPane.innerHTML='<p>还没有速记</p>'
+ for(const note of notes){
+  const item=document.createElement('button')
+  item.innerHTML='<small></small><span></span>'
+  item.firstChild.textContent=stamp(note.updated)
+  item.lastChild.textContent=note.text.trim().slice(0,180)||'空白速记'
+  item.onclick=()=>edit(note)
+  historyPane.append(item)
+ }
+}
+async function flush(remove=false){
+ clearTimeout(timer)
+ while(pending)if(!await pending)return false
+ if(!remove&&!dirty)return true
+ const text=pad.value
+ if(!remove&&!current&&!text.trim()){
+  dirty=false;paint();return true
+ }
+ const id=current?.id||Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join('')
+ const request={id,text,remove,previous:current?.updated??null}
+ const reply=new Promise(resolve=>resolveWrite=resolve)
+ pending=(async()=>{
+  post('write:'+JSON.stringify({writeNote:request}))
+  const ok=await reply
+  if(ok){
+   current=notes.find(n=>n.id===id)||null
+   dirty=!remove&&pad.value!==text
+   $('warning').textContent=''
+  }else $('warning').textContent='未保存，输入仍在。请重试或复制内容。'
+  paint()
+  if(!ok)$('status').textContent='未保存'
+  pending=null
+  return ok
+ })()
+ return pending
+}
+async function afterSave(action,remove=false){
+ if(locked)return
+ locked=true;pad.readOnly=true
+ try{if(await flush(remove))action()}
+ finally{locked=false;pad.readOnly=false}
+}
+async function dismiss(){
+ while(locked)await new Promise(r=>setTimeout(r,30))
+ await afterSave(()=>post('hide'))
+}
+pad.oninput=()=>{
+ dirty=!!pending||pad.value!==(current?.text||'')
+ clearTimeout(timer)
+ if(dirty)timer=setTimeout(()=>flush(),600)
+ paint()
+}
+$('list').onclick=()=>afterSave(()=>historyPane.hidden?historyList():edit(current))
+$('add').onclick=()=>afterSave(()=>edit(null))
+$('close').onclick=dismiss
+$('save').onclick=()=>afterSave(()=>pad.focus())
+$('remove').onclick=()=>{if(current&&confirm('删除这条速记？'))afterSave(()=>edit(null),true)}
+document.onkeydown=e=>{
+ if(e.isComposing)return
+ if(e.key==='Escape'||e.ctrlKey&&e.key==='Enter'){e.preventDefault();dismiss()}
+}
+let hiddenForTest=false
+bridge.addEventListener('message',async({data:m})=>{
+ if(m.hiddenForTest)hiddenForTest=true
+ if(m.notes){
+  notes=m.notes
+  if(m.saved!==undefined){resolveWrite(m.saved);return}
+  if(!dirty&&!pending&&current){
+   const latest=notes.find(n=>n.id===current.id)
+   if(latest?.updated!==current.updated){
+    if(historyPane.hidden)edit(latest)
+    else current=latest||null
+   }
+  }
+  if(!historyPane.hidden)historyList()
+ }
+ if(m.opening!==undefined){
+  document.body.inert=!m.opening
+ }
+ if(m.focus){
+  document.body.inert=false
+  paint();if(historyPane.hidden)pad.focus()
+ }
+ if(m.dismiss)dismiss()
+ if(m.quit){
+  while(locked)await new Promise(r=>setTimeout(r,30))
+  await afterSave(()=>post('quit'))
+  if(dirty)post('showError')
+ }
+ if(m.test)selfTest()
+})
+async function selfTest(){
+ try{
+  edit(null);pad.value='独立笔记页\n多行速记';pad.oninput()
+  await new Promise(r=>setTimeout(r,900))
+  if(pending)await pending
+  if(dirty||!current||current.text!==pad.value)throw Error('autosave')
+  historyList();historyPane.querySelector('button').click()
+  if(!pad.value.includes('多行速记'))throw Error('history')
+  const originalId=current.id
+  pad.select();pad.setRangeText('');pad.oninput()
+  await new Promise(r=>setTimeout(r,900))
+  if(pending)await pending
+  if(dirty||pad.value!==''||current?.id!==originalId||current.text!=='')throw Error('clear autosave')
+  historyList()
+  if(historyPane.querySelector('span').textContent!=='空白速记')throw Error('empty preview')
+  historyPane.querySelector('button').click()
+  if(pad.value!==''||current.id!==originalId)throw Error('clear reopen')
+  pad.value='重新编辑';pad.oninput()
+  if(!await flush()||current.text!==pad.value)throw Error('edit')
+  if(!await flush(true)||current)throw Error('delete')
+  edit(notes[0]);pad.value='离开笔记页自动保存';pad.oninput()
+  post('testOutside')
+  for(let i=0;i<100&&!hiddenForTest;i++)await new Promise(r=>setTimeout(r,30))
+  if(dirty||current.text!==pad.value||!hiddenForTest)throw Error('dismiss save '+dirty+' hidden '+hiddenForTest)
+  post('result:ok')
+ }catch(e){post('result:'+e.message)}
+}
+edit(null);post('ready')
+</script></html>
